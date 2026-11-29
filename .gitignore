@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Private credentials
+.env
+.env.*
+!.env.example
+
+# Expo and build files
+.expo/
+dist/
+web-build/
+*.log
+
+# Duplicate Expo project
+/StudentHub/StudentHub/
