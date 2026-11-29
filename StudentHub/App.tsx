@@ -1,246 +1,424 @@
-import React, { useEffect, useState } from 'react';
+
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 
-type Assignment = {
-  id: string;
-  title: string;
-  course: string;
-  dueAt: string;
-  status?: 'overdue' | 'due-soon' | 'upcoming';
+import {
+  getAssignments,
+  getProfile,
+  Assignment,
+  Profile,
+} from './lib/api';
+
+const statusColors = {
+  overdue: '#DC2626',
+  'due-soon': '#D97706',
+  upcoming: '#3157D5',
 };
 
+const statusLabels = {
+  overdue: 'Overdue',
+  'due-soon': 'Due soon',
+  upcoming: 'Upcoming',
+};
+
+function formatDate(value: string | null) {
+  if (!value) return 'No deadline';
+
+  return new Date(value).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export default function App() {
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    async function loadAssignments() {
-      try {
-        const response = await fetch(
-          'http://192.168.1.108:3001/api/assignments'
-        );
+  const loadDashboard = useCallback(async () => {
+    setError('');
 
-        if (!response.ok) {
-          throw new Error('Could not connect to StudentHub.');
-        }
+    try {
+      const [student, data] = await Promise.all([
+        getProfile(),
+        getAssignments(),
+      ]);
 
-        const data = await response.json();
-        setAssignments(Array.isArray(data) ? data : []);
-      } catch {
-        setError(
-          'Could not load assignments. Make sure your backend is running.'
-        );
-      } finally {
-        setLoading(false);
-      }
+      setProfile(student);
+      setAssignments(data);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to load your dashboard.'
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
     }
-
-    loadAssignments();
   }, []);
 
-  const dueSoon = assignments.filter(
-    (assignment) => assignment.status === 'due-soon'
-  ).length;
+  useFocusEffect(
+    useCallback(() => {
+      loadDashboard();
+    }, [loadDashboard])
+  );
+
+  const refresh = () => {
+    setRefreshing(true);
+    loadDashboard();
+  };
+
+  const firstName =
+    profile?.name?.split(' ')[0] || 'student';
+
+  const initials = profile?.name
+    ?.split(' ')
+    .slice(0, 2)
+    .map((name) => name[0])
+    .join('')
+    .toUpperCase() || 'SH';
 
   const overdue = assignments.filter(
-    (assignment) => assignment.status === 'overdue'
+    (a) => a.status === 'overdue'
+  ).length;
+
+  const dueSoon = assignments.filter(
+    (a) => a.status === 'due-soon'
   ).length;
 
   const upcoming = assignments.filter(
-    (assignment) => assignment.status === 'upcoming'
+    (a) => a.status === 'upcoming'
   ).length;
 
+  const nextAssignments = assignments
+    .filter((a) => a.status !== 'overdue' && !a.locked)
+    .sort(
+      (a, b) =>
+        new Date(a.dueAt || '').getTime() -
+        new Date(b.dueAt || '').getTime()
+    )
+    .slice(0, 4);
+
+  const quickLinks = [
+    {
+      title: 'Calendar',
+      description: 'View assignments and deadlines.',
+      icon: '📅',
+      background: '#E9EEFF',
+      route: '/calendar' as const,
+    },
+    {
+      title: 'Notifications',
+      description: 'Manage assignment reminders.',
+      icon: '🔔',
+      background: '#FFF0DB',
+      route: '/notifications' as const,
+    },
+    {
+      title: 'Student Resources',
+      description: 'College, academics, and student support.',
+      icon: '🎓',
+      background: '#E8F7EE',
+      route: '/help' as const,
+    },
+  ];
+
   return (
-    <View style={styles.container}>
+    <SafeAreaView
+      style={styles.container}
+      edges={['left', 'right', 'bottom']}
+    >
       <StatusBar style="dark" />
 
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor="#3157D5"
+          />
+        }
       >
-        {/* Header */}
         <View style={styles.header}>
-          <View>
-            <Text style={styles.brand}>StudentHub</Text>
-            <Text style={styles.subtitle}>
-              Your school life, organized.
+          <View style={styles.headerText}>
+            <Text style={styles.date}>
+              {new Date().toLocaleDateString(undefined, {
+                weekday: 'long',
+                month: 'long',
+                day: 'numeric',
+              })}
+            </Text>
+
+            <Text style={styles.heading}>
+              Your dashboard
             </Text>
           </View>
 
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>SH</Text>
+            <Text style={styles.avatarText}>
+              {initials}
+            </Text>
           </View>
         </View>
 
-        {/* Welcome */}
         <View style={styles.welcomeCard}>
           <Text style={styles.welcomeLabel}>
-            YOUR STUDENT DASHBOARD
+            YOUR STUDENT WORKSPACE
           </Text>
-          <Text style={styles.welcomeTitle}>Welcome back!</Text>
+
+          <Text style={styles.welcomeTitle}>
+            Welcome back, {firstName}!
+          </Text>
+
           <Text style={styles.welcomeDescription}>
-            Keep track of assignments, stay organized, and take control
-            of your schoolwork.
+            Stay organized, manage your deadlines, and
+            make the most of your school experience.
           </Text>
+
+          <Pressable
+            style={styles.welcomeButton}
+            onPress={() => router.push('/calendar')}
+          >
+            <Text style={styles.welcomeButtonText}>
+              View assignments →
+            </Text>
+          </Pressable>
         </View>
 
-        {/* Assignment overview */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
             Assignment overview
           </Text>
 
-          <Pressable onPress={() => router.push('/calendar')}>
-            <Text style={styles.viewAll}>View calendar →</Text>
+          <Pressable onPress={refresh}>
+            <Text style={styles.link}>Refresh</Text>
           </Pressable>
         </View>
 
         <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{overdue}</Text>
-            <Text style={styles.statLabel}>Overdue</Text>
-          </View>
+          {[
+            {
+              label: 'Overdue',
+              count: overdue,
+              color: '#DC2626',
+              background: '#FEF2F2',
+            },
+            {
+              label: 'Due soon',
+              count: dueSoon,
+              color: '#D97706',
+              background: '#FFFBEB',
+            },
+            {
+              label: 'Upcoming',
+              count: upcoming,
+              color: '#3157D5',
+              background: '#EEF2FF',
+            },
+          ].map((stat) => (
+            <Pressable
+              key={stat.label}
+              style={styles.statCard}
+              onPress={() => router.push('/calendar')}
+            >
+              <View
+                style={[
+                  styles.statIndicator,
+                  { backgroundColor: stat.background },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.dot,
+                    { backgroundColor: stat.color },
+                  ]}
+                />
+              </View>
 
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{dueSoon}</Text>
-            <Text style={styles.statLabel}>Due soon</Text>
-          </View>
+              <Text
+                style={[
+                  styles.statNumber,
+                  { color: stat.color },
+                ]}
+              >
+                {loading || error ? '—' : stat.count}
+              </Text>
 
-          <View style={styles.statCard}>
-            <Text style={styles.statNumber}>{upcoming}</Text>
-            <Text style={styles.statLabel}>Upcoming</Text>
-          </View>
+              <Text style={styles.statLabel}>
+                {stat.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>
+            Upcoming deadlines
+          </Text>
+
+          <Pressable
+            onPress={() => router.push('/calendar')}
+          >
+            <Text style={styles.link}>View all →</Text>
+          </Pressable>
         </View>
 
         {loading ? (
-          <View style={styles.loading}>
-            <ActivityIndicator size="small" color="#3157D5" />
-            <Text style={styles.loadingText}>
+          <View style={styles.messageCard}>
+            <ActivityIndicator color="#3157D5" />
+            <Text style={styles.messageText}>
               Loading your assignments...
             </Text>
           </View>
         ) : error ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>
-              Assignments unavailable
+              Unable to load dashboard
             </Text>
-            <Text style={styles.errorText}>{error}</Text>
+
+            <Text style={styles.errorText}>
+              {error}
+            </Text>
+
+            <Pressable
+              style={styles.retryButton}
+              onPress={refresh}
+            >
+              <Text style={styles.retryText}>
+                Try again
+              </Text>
+            </Pressable>
+          </View>
+        ) : nextAssignments.length === 0 ? (
+          <View style={styles.messageCard}>
+            <Text style={styles.emptyTitle}>
+              No upcoming deadlines
+            </Text>
+
+            <Text style={styles.messageText}>
+              {overdue > 0
+                ? `You still have ${overdue} overdue assignments. Check your calendar.`
+                : 'No upcoming assignments were returned by Canvas.'}
+            </Text>
           </View>
         ) : (
-          <View style={styles.statusCard}>
-            <Text style={styles.statusTitle}>
-              You're all caught up with data!
-            </Text>
-            <Text style={styles.statusDescription}>
-              {assignments.length === 0
-                ? 'No assignments were returned. Check your Canvas connection or assignment filters.'
-                : `${assignments.length} assignment${
-                    assignments.length === 1 ? '' : 's'
-                  } loaded from your school dashboard.`}
-            </Text>
+          <View style={styles.assignmentList}>
+            {nextAssignments.map((assignment) => (
+              <Pressable
+                key={assignment.id}
+                style={styles.assignmentCard}
+                onPress={() => router.push('/calendar')}
+              >
+                <View
+                  style={[
+                    styles.assignmentIndicator,
+                    {
+                      backgroundColor:
+                        statusColors[assignment.status],
+                    },
+                  ]}
+                />
+
+                <View style={styles.assignmentContent}>
+                  <Text
+                    style={styles.courseName}
+                    numberOfLines={1}
+                  >
+                    {assignment.course}
+                  </Text>
+
+                  <Text style={styles.assignmentTitle}>
+                    {assignment.title}
+                  </Text>
+
+                  <Text style={styles.deadline}>
+                    {formatDate(assignment.dueAt)}
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.assignmentStatus,
+                      {
+                        color:
+                          statusColors[assignment.status],
+                      },
+                    ]}
+                  >
+                    {statusLabels[assignment.status]}
+                  </Text>
+                </View>
+
+                <Text style={styles.chevron}>›</Text>
+              </Pressable>
+            ))}
           </View>
         )}
 
-        {/* Quick access */}
-        <Text style={styles.sectionTitle}>Quick access</Text>
+        <Text style={styles.sectionTitle}>
+          Quick access
+        </Text>
 
-        <Pressable
-          style={({ pressed }) => [
-            styles.accessCard,
-            pressed && styles.cardPressed,
-          ]}
-          onPress={() => router.push('/calendar')}
-        >
-          <View
-            style={[
-              styles.iconBox,
-              { backgroundColor: '#E8EEFF' },
+        {quickLinks.map((item) => (
+          <Pressable
+            key={item.title}
+            style={({ pressed }) => [
+              styles.accessCard,
+              pressed && styles.pressed,
             ]}
+            onPress={() => router.push(item.route)}
           >
-            <Text style={styles.accessEmoji}>📅</Text>
-          </View>
+            <View
+              style={[
+                styles.iconBox,
+                { backgroundColor: item.background },
+              ]}
+            >
+              <Text style={styles.iconText}>
+                {item.icon}
+              </Text>
+            </View>
 
-          <View style={styles.accessTextContainer}>
-            <Text style={styles.accessTitle}>Calendar</Text>
-            <Text style={styles.accessDescription}>
-              View deadlines and assignments in one place.
-            </Text>
-          </View>
+            <View style={styles.accessContent}>
+              <Text style={styles.accessTitle}>
+                {item.title}
+              </Text>
 
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
+              <Text style={styles.accessDescription}>
+                {item.description}
+              </Text>
+            </View>
 
-        <Pressable
-          style={({ pressed }) => [
-            styles.accessCard,
-            pressed && styles.cardPressed,
-          ]}
-          onPress={() => router.push('/notifications')}
-        >
-          <View
-            style={[
-              styles.iconBox,
-              { backgroundColor: '#FFF0DB' },
-            ]}
-          >
-            <Text style={styles.accessEmoji}>🔔</Text>
-          </View>
+            <Text style={styles.chevron}>›</Text>
+          </Pressable>
+        ))}
 
-          <View style={styles.accessTextContainer}>
-            <Text style={styles.accessTitle}>Notifications</Text>
-            <Text style={styles.accessDescription}>
-              Check upcoming deadlines and test reminders.
-            </Text>
-          </View>
-
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
-
-        {/* NEW: College & Help */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.accessCard,
-            styles.helpCard,
-            pressed && styles.cardPressed,
-          ]}
-          onPress={() => router.push('/help')}
-        >
-          <View
-            style={[
-              styles.iconBox,
-              { backgroundColor: '#E8F7EE' },
-            ]}
-          >
-            <Text style={styles.accessEmoji}>🎓</Text>
-          </View>
-
-          <View style={styles.accessTextContainer}>
-            <Text style={styles.accessTitle}>College & Help</Text>
-            <Text style={styles.accessDescription}>
-              Explore college applications, GPA, AP classes,
-              SAT/PSAT preparation, and scholarships.
-            </Text>
-          </View>
-
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
-
-        {/* Student tip */}
         <View style={styles.tipCard}>
-          <Text style={styles.tipTitle}>💡 Student tip</Text>
+          <Text style={styles.tipTitle}>
+            💡 Student tip
+          </Text>
+
           <Text style={styles.tipText}>
-            Check your deadlines regularly and break bigger assignments
-            into smaller tasks.
+            Break larger assignments into smaller tasks
+            and review your upcoming deadlines at the
+            beginning of each week.
           </Text>
         </View>
 
@@ -248,7 +426,7 @@ export default function App() {
           StudentHub · Stay organized. Stay supported.
         </Text>
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -257,227 +435,344 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F5F7FC',
   },
-  scrollContent: {
-    paddingHorizontal: 22,
-    paddingTop: 52,
+
+  content: {
+    padding: 20,
     paddingBottom: 36,
     maxWidth: 850,
     width: '100%',
     alignSelf: 'center',
   },
+
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 26,
+    justifyContent: 'space-between',
+    marginBottom: 22,
+    gap: 12,
   },
-  brand: {
-    fontSize: 29,
+
+  headerText: {
+    flex: 1,
+  },
+
+  date: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '600',
+    marginBottom: 5,
+  },
+
+  heading: {
+    fontSize: 27,
+    color: '#172033',
     fontWeight: '800',
-    color: '#202C50',
-    letterSpacing: -0.8,
+    letterSpacing: -0.7,
   },
-  subtitle: {
-    fontSize: 14,
-    color: '#737D96',
-    marginTop: 4,
-  },
+
   avatar: {
     width: 46,
     height: 46,
     borderRadius: 16,
-    backgroundColor: '#3157D5',
+    backgroundColor: '#E9EEFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   avatarText: {
-    color: '#FFFFFF',
-    fontSize: 15,
+    color: '#3157D5',
+    fontSize: 16,
     fontWeight: '800',
   },
+
   welcomeCard: {
     backgroundColor: '#3157D5',
     borderRadius: 22,
-    padding: 25,
-    marginBottom: 27,
+    padding: 24,
+    marginBottom: 26,
   },
+
   welcomeLabel: {
     color: '#DCE5FF',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.4,
     marginBottom: 12,
   },
+
   welcomeTitle: {
     color: '#FFFFFF',
-    fontSize: 29,
+    fontSize: 27,
     fontWeight: '800',
     marginBottom: 10,
   },
+
   welcomeDescription: {
     color: '#EDF1FF',
-    fontSize: 15,
-    lineHeight: 23,
+    fontSize: 14,
+    lineHeight: 22,
   },
+
+  welcomeButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    paddingHorizontal: 15,
+    paddingVertical: 11,
+    marginTop: 20,
+  },
+
+  welcomeButtonText: {
+    color: '#3157D5',
+    fontWeight: '700',
+    fontSize: 12,
+  },
+
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 15,
+    gap: 8,
+    marginBottom: 12,
   },
+
   sectionTitle: {
-    color: '#202C50',
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: '800',
-    marginBottom: 15,
+    color: '#172033',
+    marginBottom: 8,
   },
-  viewAll: {
+
+  link: {
     color: '#3157D5',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
+
   statsRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 17,
+    marginBottom: 26,
   },
+
   statCard: {
     flex: 1,
     minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    paddingVertical: 18,
-    paddingHorizontal: 10,
+    padding: 14,
     borderWidth: 1,
-    borderColor: '#E9EDF6',
+    borderColor: '#E2E8F0',
   },
+
+  statIndicator: {
+    width: 27,
+    height: 27,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+
+  dot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+  },
+
   statNumber: {
-    fontSize: 27,
+    fontSize: 28,
     fontWeight: '800',
-    color: '#202C50',
-    marginBottom: 5,
+    marginBottom: 4,
   },
+
   statLabel: {
-    color: '#737D96',
-    fontSize: 12,
+    fontSize: 11,
+    color: '#64748B',
     fontWeight: '600',
   },
-  loading: {
+
+  assignmentList: {
+    gap: 10,
+    marginBottom: 26,
+  },
+
+  assignmentCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
     backgroundColor: '#FFFFFF',
-    padding: 18,
     borderRadius: 15,
-    marginBottom: 25,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 14,
+    gap: 12,
   },
-  loadingText: {
-    color: '#737D96',
-    fontSize: 13,
+
+  assignmentIndicator: {
+    width: 4,
+    alignSelf: 'stretch',
+    borderRadius: 3,
   },
-  errorCard: {
-    backgroundColor: '#FFF0F0',
-    borderRadius: 15,
-    padding: 17,
-    marginBottom: 25,
+
+  assignmentContent: {
+    flex: 1,
   },
-  errorTitle: {
-    color: '#A52C37',
-    fontSize: 15,
-    fontWeight: '800',
+
+  courseName: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
     marginBottom: 5,
   },
-  errorText: {
-    color: '#7C3B43',
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  statusCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E9EDF6',
-    borderRadius: 15,
-    padding: 17,
-    marginBottom: 25,
-  },
-  statusTitle: {
-    color: '#202C50',
-    fontSize: 15,
-    fontWeight: '800',
+
+  assignmentTitle: {
+    color: '#172033',
+    fontSize: 14,
+    fontWeight: '700',
     marginBottom: 6,
   },
-  statusDescription: {
-    color: '#737D96',
+
+  deadline: {
+    color: '#64748B',
+    fontSize: 12,
+  },
+
+  assignmentStatus: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 7,
+  },
+
+  messageCard: {
+    backgroundColor: '#FFFFFF',
+    padding: 20,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 10,
+    marginBottom: 26,
+  },
+
+  messageText: {
+    color: '#64748B',
     fontSize: 13,
     lineHeight: 20,
   },
+
+  emptyTitle: {
+    color: '#172033',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+
+  errorCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 15,
+    padding: 18,
+    marginBottom: 26,
+  },
+
+  errorTitle: {
+    color: '#B91C1C',
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 7,
+  },
+
+  errorText: {
+    color: '#991B1B',
+    fontSize: 13,
+    lineHeight: 20,
+  },
+
+  retryButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 9,
+    padding: 10,
+    marginTop: 12,
+  },
+
+  retryText: {
+    color: '#B91C1C',
+    fontWeight: '700',
+    fontSize: 12,
+  },
+
   accessCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 17,
-    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 13,
-    borderWidth: 1,
-    borderColor: '#E9EDF6',
-    gap: 13,
+    padding: 15,
+    gap: 12,
+    marginBottom: 11,
   },
-  helpCard: {
-    borderColor: '#CFE8D8',
+
+  pressed: {
+    opacity: 0.7,
   },
-  cardPressed: {
-    opacity: 0.75,
-  },
+
   iconBox: {
-    width: 49,
-    height: 49,
-    borderRadius: 15,
+    width: 46,
+    height: 46,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  accessEmoji: {
-    fontSize: 23,
+
+  iconText: {
+    fontSize: 21,
   },
-  accessTextContainer: {
+
+  accessContent: {
     flex: 1,
   },
+
   accessTitle: {
-    color: '#202C50',
-    fontSize: 16,
-    fontWeight: '800',
+    color: '#172033',
+    fontSize: 14,
+    fontWeight: '700',
     marginBottom: 5,
   },
+
   accessDescription: {
-    color: '#737D96',
+    color: '#64748B',
     fontSize: 12,
     lineHeight: 18,
   },
+
   chevron: {
-    fontSize: 27,
-    color: '#9AA4BB',
-    paddingHorizontal: 3,
+    color: '#94A3B8',
+    fontSize: 25,
   },
+
   tipCard: {
-    backgroundColor: '#EAF7F0',
-    borderRadius: 17,
-    padding: 19,
+    backgroundColor: '#E8F7EE',
+    borderRadius: 16,
+    padding: 18,
     marginTop: 12,
   },
+
   tipTitle: {
     color: '#226B4A',
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
     marginBottom: 8,
   },
+
   tipText: {
     color: '#386C54',
     fontSize: 13,
     lineHeight: 21,
   },
+
   footer: {
-    color: '#929BB0',
+    color: '#94A3B8',
     fontSize: 11,
     textAlign: 'center',
-    marginTop: 28,
+    marginTop: 26,
   },
 });

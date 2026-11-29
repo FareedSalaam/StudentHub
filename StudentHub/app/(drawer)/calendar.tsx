@@ -5,12 +5,12 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { getAssignments } from '../../lib/api';
 
 type Assignment = {
   id: string | number;
@@ -33,15 +33,7 @@ export default function CalendarScreen() {
     setError('');
 
     try {
-      const response = await fetch(
-        'http://192.168.1.108:3001/api/assignments'
-      );
-
-      if (!response.ok) {
-        throw new Error('Unable to load assignments.');
-      }
-
-      const data = await response.json();
+      const data = await getAssignments();
 
       if (!Array.isArray(data)) {
         throw new Error('Unexpected response from the server.');
@@ -50,8 +42,11 @@ export default function CalendarScreen() {
       setAssignments(data);
     } catch (err) {
       console.error('Calendar assignments error:', err);
+
       setError(
-        'Could not load assignments. Make sure your backend is running.'
+        err instanceof Error
+          ? err.message
+          : 'Could not load assignments.'
       );
     } finally {
       setLoading(false);
@@ -106,16 +101,13 @@ export default function CalendarScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView
+      style={styles.container}
+      edges={['left', 'right', 'bottom']}
+    >
       <View style={styles.header}>
-        <Pressable
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹ Back</Text>
-        </Pressable>
-
         <Text style={styles.title}>My Calendar</Text>
+
         <Text style={styles.subtitle}>
           Stay on top of your assignments and deadlines.
         </Text>
@@ -123,7 +115,11 @@ export default function CalendarScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#5856D6" />
+          <ActivityIndicator
+            size="large"
+            color="#3157D5"
+          />
+
           <Text style={styles.message}>
             Loading your assignments...
           </Text>
@@ -131,11 +127,17 @@ export default function CalendarScreen() {
       ) : error ? (
         <View style={styles.center}>
           <Text style={styles.error}>{error}</Text>
+
           <Pressable
             style={styles.button}
-            onPress={loadAssignments}
+            onPress={() => {
+              setLoading(true);
+              loadAssignments();
+            }}
           >
-            <Text style={styles.buttonText}>Try again</Text>
+            <Text style={styles.buttonText}>
+              Try again
+            </Text>
           </Pressable>
         </View>
       ) : (
@@ -154,6 +156,7 @@ export default function CalendarScreen() {
             />
           }
           contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
           ListHeaderComponent={
             <View>
               <Text style={styles.sectionTitle}>
@@ -162,24 +165,48 @@ export default function CalendarScreen() {
 
               <View style={styles.statsRow}>
                 <View style={styles.statCard}>
-                  <Text style={styles.overdueText}>
+                  <Text
+                    style={[
+                      styles.statNumber,
+                      styles.overdueText,
+                    ]}
+                  >
                     {overdueCount}
                   </Text>
-                  <Text style={styles.statLabel}>Overdue</Text>
+
+                  <Text style={styles.statLabel}>
+                    Overdue
+                  </Text>
                 </View>
 
                 <View style={styles.statCard}>
-                  <Text style={styles.dueSoonText}>
+                  <Text
+                    style={[
+                      styles.statNumber,
+                      styles.dueSoonText,
+                    ]}
+                  >
                     {dueSoonCount}
                   </Text>
-                  <Text style={styles.statLabel}>Due soon</Text>
+
+                  <Text style={styles.statLabel}>
+                    Due soon
+                  </Text>
                 </View>
 
                 <View style={styles.statCard}>
-                  <Text style={styles.upcomingText}>
+                  <Text
+                    style={[
+                      styles.statNumber,
+                      styles.upcomingText,
+                    ]}
+                  >
                     {upcomingCount}
                   </Text>
-                  <Text style={styles.statLabel}>Upcoming</Text>
+
+                  <Text style={styles.statLabel}>
+                    Upcoming
+                  </Text>
                 </View>
               </View>
 
@@ -193,9 +220,10 @@ export default function CalendarScreen() {
               <Text style={styles.emptyTitle}>
                 You're all caught up!
               </Text>
+
               <Text style={styles.message}>
-                No published, unsubmitted assignments with due dates
-                were returned by Canvas.
+                No published, unsubmitted assignments
+                with due dates were returned by Canvas.
               </Text>
             </View>
           }
@@ -250,159 +278,190 @@ export default function CalendarScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8FC',
+    backgroundColor: '#F5F7FC',
   },
+
   header: {
     paddingHorizontal: 24,
-    paddingTop: 20,
+    paddingTop: 24,
     paddingBottom: 20,
   },
-  backButton: {
-    alignSelf: 'flex-start',
-    marginBottom: 18,
-  },
-  backText: {
-    color: '#5856D6',
-    fontSize: 16,
-    fontWeight: '600',
-  },
+
   title: {
     fontSize: 30,
     fontWeight: '800',
-    color: '#20243A',
+    color: '#172033',
   },
+
   subtitle: {
-    fontSize: 15,
-    color: '#777B90',
+    fontSize: 14,
+    color: '#64748B',
     marginTop: 6,
+    lineHeight: 21,
   },
+
   list: {
     paddingHorizontal: 20,
     paddingBottom: 32,
   },
+
   sectionTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#20243A',
+    color: '#172033',
     marginBottom: 14,
     marginTop: 8,
   },
+
   statsRow: {
     flexDirection: 'row',
     gap: 10,
     marginBottom: 20,
   },
+
   statCard: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    paddingVertical: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 20,
     paddingHorizontal: 8,
     alignItems: 'center',
   },
+
+  statNumber: {
+    fontSize: 28,
+    fontWeight: '800',
+  },
+
   statLabel: {
-    color: '#686D82',
+    color: '#64748B',
     fontSize: 12,
     marginTop: 5,
   },
+
   assignmentCard: {
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     padding: 16,
     marginBottom: 12,
     alignItems: 'stretch',
   },
+
   dateMarker: {
     width: 4,
     borderRadius: 4,
-    backgroundColor: '#5856D6',
+    backgroundColor: '#3157D5',
     marginRight: 14,
   },
+
   overdueMarker: {
     backgroundColor: '#DC2626',
   },
+
   dueSoonMarker: {
     backgroundColor: '#D97706',
   },
+
   assignmentInfo: {
     flex: 1,
   },
+
   statusLabel: {
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.7,
     marginBottom: 7,
   },
+
   overdueText: {
     color: '#DC2626',
   },
+
   dueSoonText: {
     color: '#D97706',
   },
+
   upcomingText: {
-    color: '#5856D6',
+    color: '#3157D5',
   },
+
   assignmentTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#20243A',
+    color: '#172033',
   },
+
   course: {
     fontSize: 13,
-    color: '#686D82',
+    color: '#64748B',
     marginTop: 5,
   },
+
   dueDate: {
     fontSize: 13,
-    color: '#686D82',
+    color: '#475569',
     marginTop: 9,
   },
+
   points: {
     fontSize: 12,
-    color: '#777B90',
+    color: '#64748B',
     marginTop: 5,
   },
+
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 28,
   },
+
   message: {
-    color: '#777B90',
+    color: '#64748B',
     fontSize: 14,
     marginTop: 10,
     textAlign: 'center',
     lineHeight: 21,
   },
+
   error: {
-    color: '#B42318',
+    color: '#B91C1C',
     fontSize: 15,
     textAlign: 'center',
     marginBottom: 16,
   },
+
   button: {
-    backgroundColor: '#5856D6',
+    backgroundColor: '#3157D5',
     paddingHorizontal: 20,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 12,
     marginTop: 12,
   },
+
   buttonText: {
     color: '#FFFFFF',
     fontWeight: '700',
   },
+
   emptyCard: {
     backgroundColor: '#FFFFFF',
     padding: 24,
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     alignItems: 'center',
   },
+
   emptyTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#20243A',
+    color: '#172033',
     textAlign: 'center',
   },
 });
