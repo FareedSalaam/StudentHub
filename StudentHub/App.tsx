@@ -1,5 +1,4 @@
-
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -19,6 +18,7 @@ import {
   Assignment,
   Profile,
 } from './lib/api';
+import { getReminderGeneration, syncReminders } from './lib/reminders';
 
 const statusColors = {
   overdue: '#DC2626',
@@ -50,7 +50,12 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
+  const requestId = useRef(0);
+
   const loadDashboard = useCallback(async () => {
+    const session = getReminderGeneration();
+    const request = ++requestId.current;
+    const isCurrent = () => request === requestId.current && session === getReminderGeneration();
     setError('');
 
     try {
@@ -59,17 +64,25 @@ export default function App() {
         getAssignments(),
       ]);
 
+      if (!isCurrent()) return;
       setProfile(student);
       setAssignments(data);
+
+      void syncReminders(data, session).catch(() => {
+        // Reminder errors must not prevent the dashboard from loading.
+      });
     } catch (err) {
+      if (!isCurrent()) return;
       setError(
         err instanceof Error
           ? err.message
           : 'Unable to load your dashboard.'
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isCurrent()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 

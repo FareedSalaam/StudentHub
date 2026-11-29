@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,17 +12,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAssignments } from '../../lib/api';
+import { prepareNativeNotifications, syncReminders, getReminderGeneration } from '../../lib/reminders';
 
-type Assignment = {
-  id: string | number;
-  title: string;
-  course: string;
-  dueAt: string | null;
-  points?: number | null;
-  submitted?: boolean;
-  locked?: boolean;
-  status?: 'overdue' | 'due-soon' | 'upcoming';
-};
+import type { Assignment } from '../../lib/api';
 
 type AlertType = 'overdue' | 'due-soon' | 'upcoming';
 
@@ -48,102 +40,6 @@ const alertLabels = {
   'due-soon': 'DUE SOON',
   upcoming: 'UPCOMING',
 };
-
-async function prepareNativeNotifications() {
-  const Notifications = await import('expo-notifications');
-
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
-  });
-
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(
-      CHANNEL_ID,
-      {
-        name: 'Assignment deadlines',
-        importance: Notifications.AndroidImportance.HIGH,
-        vibrationPattern: [0, 250, 250, 250],
-      }
-    );
-  }
-
-  return Notifications;
-}
-
-async function syncReminders(assignments: Assignment[]) {
-  if (Platform.OS === 'web') return 0;
-
-  const Notifications = await prepareNativeNotifications();
-  const permission = await Notifications.getPermissionsAsync();
-
-  if (!permission.granted) return 0;
-
-  const now = Date.now();
-
-  const reminders = assignments
-    .filter((item) =>
-      item.dueAt && !item.submitted && !item.locked
-    )
-    .flatMap((item) => {
-      const due = new Date(item.dueAt!).getTime();
-
-      if (!Number.isFinite(due)) return [];
-
-      return [24, 1].map((hours) => ({
-        date: due - hours * HOUR,
-        hours,
-        assignment: item,
-      }));
-    })
-    .filter((item) => item.date > now + 5000)
-    .sort((a, b) => a.date - b.date)
-    .slice(0, 60);
-
-  const existing =
-    await Notifications.getAllScheduledNotificationsAsync();
-
-  for (const notification of existing) {
-    if (
-      notification.content.data?.source ===
-      'studenthub-deadline'
-    ) {
-      await Notifications.cancelScheduledNotificationAsync(
-        notification.identifier
-      );
-    }
-  }
-
-  for (const reminder of reminders) {
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'StudentHub · Deadline approaching',
-        body:
-          reminder.hours === 24
-            ? 'An assignment is due in 24 hours.'
-            : 'An assignment is due in 1 hour.',
-        sound: true,
-        data: {
-          source: 'studenthub-deadline',
-          assignmentId: String(reminder.assignment.id),
-        },
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: new Date(reminder.date),
-        ...(Platform.OS === 'android'
-          ? { channelId: CHANNEL_ID }
-          : {}),
-      },
-    });
-  }
-
-  return reminders.length;
-}
 
 export default function NotificationsScreen() {
   const [assignments, setAssignments] =
@@ -188,6 +84,7 @@ export default function NotificationsScreen() {
   }, []);
 
   const loadAssignments = useCallback(async () => {
+    const session = getReminderGeneration();
     setError('');
 
     try {
@@ -201,7 +98,7 @@ export default function NotificationsScreen() {
 
       if (Platform.OS !== 'web') {
         try {
-          const count = await syncReminders(data);
+          const count = await syncReminders(data, session);
           setScheduledCount(count);
         } catch {
           setNotice(
@@ -254,7 +151,7 @@ export default function NotificationsScreen() {
           id: `${item.course}-${item.id}`,
           title: item.title,
           message:
-            `${item.course || 'Your course'} · ` +
+            `${item.course || 'Your course'} Â· ` +
             new Date(due).toLocaleString([], {
               month: 'short',
               day: 'numeric',
@@ -286,6 +183,7 @@ export default function NotificationsScreen() {
   };
 
   const enableNotifications = async () => {
+    const session = getReminderGeneration();
     setBusy(true);
     setNotice('');
 
@@ -333,7 +231,7 @@ export default function NotificationsScreen() {
         return;
       }
 
-      const total = await syncReminders(assignments);
+      const total = await syncReminders(assignments, session);
 
       setScheduledCount(total);
 
@@ -363,7 +261,7 @@ export default function NotificationsScreen() {
         }
 
         new Notification(
-          'StudentHub · Notifications are working!',
+          'StudentHub Â· Notifications are working!',
           {
             body: 'Your notification system is ready.',
             tag: 'studenthub-test',
@@ -403,6 +301,7 @@ export default function NotificationsScreen() {
   };
 
   const refreshReminders = async () => {
+    const session = getReminderGeneration();
     setBusy(true);
     setNotice('');
 
@@ -415,7 +314,7 @@ export default function NotificationsScreen() {
 
       setAssignments(data);
 
-      const total = await syncReminders(data);
+      const total = await syncReminders(data, session);
 
       setScheduledCount(total);
       setNotice(`${total} deadline reminders scheduled.`);
@@ -464,7 +363,7 @@ export default function NotificationsScreen() {
           </Text>
 
           <Text style={styles.heroNumber}>
-            {loading || error ? '—' : alerts.length}
+            {loading || error ? 'â€”' : alerts.length}
           </Text>
 
           <Text style={styles.heroDescription}>
@@ -664,7 +563,7 @@ export default function NotificationsScreen() {
         ) : alerts.length === 0 ? (
           <View style={styles.emptyCard}>
             <View style={styles.emptyIcon}>
-              <Text style={styles.checkmark}>✓</Text>
+              <Text style={styles.checkmark}>âœ“</Text>
             </View>
 
             <Text style={styles.emptyTitle}>
@@ -717,7 +616,7 @@ export default function NotificationsScreen() {
         )}
 
         <Text style={styles.footer}>
-          StudentHub · Your school life, organized.
+          StudentHub Â· Your school life, organized.
         </Text>
       </ScrollView>
     </SafeAreaView>
